@@ -3,6 +3,7 @@ name = "clifi"
 version = "0.1.0"
 edition = "2024"
 description = "Terminal-native expense tracking"
+license = "MIT"
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
