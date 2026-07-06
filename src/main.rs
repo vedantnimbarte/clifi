@@ -9,7 +9,9 @@ use anyhow::{bail, Result};
 use clap::Parser;
 use cli::{Cli, Commands};
 use models::{AppStore, CategoryRule, Transaction};
+use rust_decimal::Decimal;
 use std::path::Path;
+use std::str::FromStr;
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
@@ -23,18 +25,25 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-fn add(
-    amount: Option<rust_decimal::Decimal>,
-    category: Option<String>,
-    desc: Option<String>,
-) -> Result<()> {
-    // ponytail: interactive `inquire` wizard for missing flags is a later phase
-    let (Some(amount), Some(category), Some(desc)) = (amount, category, desc) else {
-        println!("interactive add wizard not yet implemented — pass --amount, --category, and --desc");
-        return Ok(());
-    };
-
+fn add(amount: Option<Decimal>, category: Option<String>, desc: Option<String>) -> Result<()> {
     let mut store = storage::load()?;
+
+    let amount = match amount {
+        Some(a) => a,
+        None => Decimal::from_str(inquire::Text::new("Amount:").prompt()?.trim())?,
+    };
+    let desc = match desc {
+        Some(d) => d,
+        None => inquire::Text::new("Description:").prompt()?,
+    };
+    let category = match category {
+        Some(c) => c,
+        None => prompt_category(&store.categories, &desc)?,
+    };
+    if !store.categories.contains(&category) {
+        store.categories.push(category.clone());
+    }
+
     let tx = Transaction::new(chrono::Local::now().date_naive(), amount, desc, category);
     println!("Added {} ({}) [{}]", tx.amount, tx.payee, tx.category);
     store.transactions.push(tx);
