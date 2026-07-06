@@ -109,7 +109,7 @@ fn draw_top_categories(frame: &mut Frame, state: &AppState, area: Rect) {
             store.to_base_currency(tx.amount, &tx.currency);
     }
     let mut totals: Vec<(&str, Decimal)> = by_category.into_iter().collect();
-    totals.sort_by(|a, b| b.1.abs().cmp(&a.1.abs()));
+    totals.sort_by_key(|(_, total)| std::cmp::Reverse(total.abs()));
     totals.truncate(8);
 
     let bars: Vec<Bar> = totals

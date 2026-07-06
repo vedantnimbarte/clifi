@@ -36,7 +36,7 @@ pub fn detect_recurring(transactions: &[Transaction]) -> Vec<RecurringCharge> {
         })
         .collect();
 
-    recurring.sort_by(|a, b| b.months_seen.cmp(&a.months_seen));
+    recurring.sort_by_key(|c| std::cmp::Reverse(c.months_seen));
     recurring
 }
 

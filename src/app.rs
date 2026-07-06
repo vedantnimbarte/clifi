@@ -208,13 +208,11 @@ pub fn run(store: AppStore) -> Result<()> {
 fn event_loop<B: Backend>(terminal: &mut Terminal<B>, state: &mut AppState) -> Result<()> {
     loop {
         terminal.draw(|frame| ui::draw(frame, state))?;
-        if event::poll(Duration::from_millis(200))? {
-            if let Event::Key(key) = event::read()? {
-                if key.kind == KeyEventKind::Press {
+        if event::poll(Duration::from_millis(200))?
+            && let Event::Key(key) = event::read()?
+                && key.kind == KeyEventKind::Press {
                     state.handle_key(key.code);
                 }
-            }
-        }
         if state.should_quit {
             return Ok(());
         }
