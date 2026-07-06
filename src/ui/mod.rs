@@ -35,11 +35,13 @@ pub fn draw(frame: &mut Frame, state: &mut AppState) {
         ActiveTab::Settings => draw_settings(frame, state, chunks[1]),
     }
 
-    let footer = if state.is_searching {
+    let footer = if let Some(message) = &state.status_message {
+        message.clone()
+    } else if state.is_searching {
         format!("search: {}_", state.search_query)
     } else {
         format!(
-            "j/k move · h/l tabs · / search · t date filter [{}] · q quit",
+            "j/k move · h/l tabs · / search · t date filter [{}] · [/] year · e export · q quit",
             state.date_filter.label()
         )
     };
@@ -47,13 +49,51 @@ pub fn draw(frame: &mut Frame, state: &mut AppState) {
 }
 
 fn draw_settings(frame: &mut Frame, state: &AppState, area: Rect) {
-    let text = format!(
-        "{} categories, {} rules configured",
-        state.store.categories.len(),
-        state.store.rules.len()
-    );
+    let store = &state.store;
+    let mut lines = vec![
+        Line::from(format!(
+            "{} categories, {} rules configured",
+            store.categories.len(),
+            store.rules.len()
+        )),
+        Line::from(""),
+    ];
+
+    lines.push(Line::from("Budgets:"));
+    if store.budgets.is_empty() {
+        lines.push(Line::from("  none set (clifi budget <category> <limit>)"));
+    } else {
+        for (category, limit) in &store.budgets {
+            lines.push(Line::from(format!("  {category}: {limit}")));
+        }
+    }
+
+    lines.push(Line::from(""));
+    lines.push(Line::from("Exchange rates:"));
+    if store.exchange_rates.is_empty() {
+        lines.push(Line::from("  none set (clifi rate <currency> <rate>)"));
+    } else {
+        for (currency, rate) in &store.exchange_rates {
+            lines.push(Line::from(format!("  1 {currency} = {rate} USD")));
+        }
+    }
+
+    let recurring = crate::engine::recurring::detect_recurring(&store.transactions);
+    lines.push(Line::from(""));
+    lines.push(Line::from("Possible subscriptions:"));
+    if recurring.is_empty() {
+        lines.push(Line::from("  none detected"));
+    } else {
+        for charge in recurring.iter().take(5) {
+            lines.push(Line::from(format!(
+                "  {} - {} ({} months)",
+                charge.payee, charge.amount, charge.months_seen
+            )));
+        }
+    }
+
     frame.render_widget(
-        Paragraph::new(text).block(Block::default().borders(Borders::ALL).title("Settings")),
+        Paragraph::new(lines).block(Block::default().borders(Borders::ALL).title("Settings")),
         area,
     );
 }
