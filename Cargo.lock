@@ -285,6 +285,7 @@ dependencies = [
  "crossterm 0.28.1",
  "csv",
  "directories",
+ "fuzzy-matcher",
  "inquire",
  "ratatui",
  "rust_decimal",

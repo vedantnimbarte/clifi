@@ -5,6 +5,8 @@ use chrono::{Datelike, NaiveDate};
 use crossterm::event::{self, Event, KeyCode, KeyEventKind};
 use crossterm::terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen};
 use crossterm::execute;
+use fuzzy_matcher::skim::SkimMatcherV2;
+use fuzzy_matcher::FuzzyMatcher;
 use ratatui::backend::{Backend, CrosstermBackend};
 use ratatui::widgets::TableState;
 use ratatui::Terminal;
@@ -17,31 +19,38 @@ pub enum ActiveTab {
     Settings,
 }
 
-/// Temporal filter for the ledger (PRD section 3.4). Cycled with `t`.
-#[derive(Clone, Copy, PartialEq)]
+/// Temporal filter for the ledger (PRD section 3.4). Cycled with `t`; when
+/// on `Year`, `[`/`]` step to the previous/next year (for past tax years).
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum DateFilter {
     All,
     Last30Days,
     CurrentMonth,
-    CurrentYear,
+    Year(i32),
 }
 
 impl DateFilter {
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            DateFilter::All => "All time",
-            DateFilter::Last30Days => "Last 30 days",
-            DateFilter::CurrentMonth => "Current month",
-            DateFilter::CurrentYear => "This year",
+            DateFilter::All => "All time".to_string(),
+            DateFilter::Last30Days => "Last 30 days".to_string(),
+            DateFilter::CurrentMonth => "Current month".to_string(),
+            DateFilter::Year(y) => format!("Tax year {y}"),
         }
     }
 
-    fn next(self) -> Self {
+    fn next(self, today: NaiveDate) -> Self {
         match self {
             DateFilter::All => DateFilter::Last30Days,
             DateFilter::Last30Days => DateFilter::CurrentMonth,
-            DateFilter::CurrentMonth => DateFilter::CurrentYear,
-            DateFilter::CurrentYear => DateFilter::All,
+            DateFilter::CurrentMonth => DateFilter::Year(today.year()),
+            DateFilter::Year(_) => DateFilter::All,
+        }
+    }
+
+    fn shift_year(&mut self, delta: i32) {
+        if let DateFilter::Year(y) = self {
+            *y += delta;
         }
     }
 
@@ -50,7 +59,7 @@ impl DateFilter {
             DateFilter::All => true,
             DateFilter::Last30Days => date <= today && (today - date).num_days() < 30,
             DateFilter::CurrentMonth => date.year() == today.year() && date.month() == today.month(),
-            DateFilter::CurrentYear => date.year() == today.year(),
+            DateFilter::Year(y) => date.year() == y,
         }
     }
 }
@@ -62,6 +71,7 @@ pub struct AppState {
     pub date_filter: DateFilter,
     pub store: AppStore,
     pub table_state: TableState,
+    pub status_message: Option<String>,
     should_quit: bool,
 }
 
@@ -74,21 +84,24 @@ impl AppState {
             date_filter: DateFilter::All,
             store,
             table_state: TableState::default(),
+            status_message: None,
             should_quit: false,
         }
     }
 
+    /// Filters by date range and a fuzzy match on payee/category (PRD
+    /// "Fuzzy Search").
     pub fn filtered_transactions(&self) -> Vec<&Transaction> {
         let today = chrono::Local::now().date_naive();
-        let query = self.search_query.to_lowercase();
+        let matcher = SkimMatcherV2::default();
         self.store
             .transactions
             .iter()
             .filter(|t| self.date_filter.includes(t.date, today))
             .filter(|t| {
-                query.is_empty()
-                    || t.payee.to_lowercase().contains(&query)
-                    || t.category.to_lowercase().contains(&query)
+                self.search_query.is_empty()
+                    || matcher.fuzzy_match(&t.payee, &self.search_query).is_some()
+                    || matcher.fuzzy_match(&t.category, &self.search_query).is_some()
             })
             .collect()
     }
@@ -123,7 +136,20 @@ impl AppState {
         };
     }
 
+    /// Exports the ledger's current date/search filter view (PRD "Export
+    /// filtered views") to a CSV, reusing the CLI's writer.
+    fn export_filtered(&mut self) {
+        let transactions = self.filtered_transactions();
+        let count = transactions.len();
+        const PATH: &str = "clifi_export_filtered.csv";
+        self.status_message = Some(match crate::write_transactions_csv(&transactions, PATH) {
+            Ok(()) => format!("Exported {count} transactions to {PATH}"),
+            Err(e) => format!("Export failed: {e}"),
+        });
+    }
+
     fn handle_key(&mut self, key: KeyCode) {
+        self.status_message = None;
         if self.is_searching {
             match key {
                 KeyCode::Enter | KeyCode::Esc => self.is_searching = false,
@@ -146,9 +172,18 @@ impl AppState {
                 self.search_query.clear();
             }
             KeyCode::Char('t') => {
-                self.date_filter = self.date_filter.next();
+                self.date_filter = self.date_filter.next(chrono::Local::now().date_naive());
                 self.table_state.select(Some(0));
             }
+            KeyCode::Char('[') => {
+                self.date_filter.shift_year(-1);
+                self.table_state.select(Some(0));
+            }
+            KeyCode::Char(']') => {
+                self.date_filter.shift_year(1);
+                self.table_state.select(Some(0));
+            }
+            KeyCode::Char('e') => self.export_filtered(),
             _ => {}
         }
     }
@@ -205,7 +240,33 @@ mod tests {
         assert!(DateFilter::CurrentMonth.includes(this_month, today));
         assert!(!DateFilter::CurrentMonth.includes(last_month, today));
 
-        assert!(DateFilter::CurrentYear.includes(last_month, today));
-        assert!(!DateFilter::CurrentYear.includes(last_year, today));
+        assert!(DateFilter::Year(2026).includes(last_month, today));
+        assert!(!DateFilter::Year(2026).includes(last_year, today));
+        assert!(DateFilter::Year(2025).includes(last_year, today));
+    }
+
+    #[test]
+    fn date_filter_cycles_through_year_and_back_to_all() {
+        let today = NaiveDate::from_ymd_opt(2026, 7, 6).unwrap();
+        let mut filter = DateFilter::All;
+        filter = filter.next(today);
+        assert!(matches!(filter, DateFilter::Last30Days));
+        filter = filter.next(today);
+        assert!(matches!(filter, DateFilter::CurrentMonth));
+        filter = filter.next(today);
+        assert_eq!(filter, DateFilter::Year(2026));
+        filter = filter.next(today);
+        assert_eq!(filter, DateFilter::All);
+    }
+
+    #[test]
+    fn shift_year_only_affects_year_variant() {
+        let mut filter = DateFilter::Year(2026);
+        filter.shift_year(-1);
+        assert_eq!(filter, DateFilter::Year(2025));
+
+        let mut filter = DateFilter::CurrentMonth;
+        filter.shift_year(-1);
+        assert_eq!(filter, DateFilter::CurrentMonth);
     }
 }
