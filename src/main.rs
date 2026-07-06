@@ -7,8 +7,8 @@ mod ui;
 
 use anyhow::{bail, Result};
 use clap::Parser;
-use cli::{Cli, Commands};
-use models::{AppStore, CategoryRule, Transaction};
+use cli::{Cli, Commands, RulesAction};
+use models::{CategoryRule, Transaction, BASE_CURRENCY};
 use rust_decimal::Decimal;
 use std::path::Path;
 use std::str::FromStr;
@@ -18,14 +18,25 @@ fn main() -> Result<()> {
     match cli.command {
         // No subcommand defaults to launching the dashboard (PRD flow 5.1).
         Some(Commands::Ui) | None => app::run(storage::load()?)?,
-        Some(Commands::Add { amount, category, desc }) => add(amount, category, desc)?,
+        Some(Commands::Add { amount, category, desc, currency }) => {
+            add(amount, category, desc, currency)?
+        }
         Some(Commands::Import { path }) => import(&path)?,
-        Some(Commands::Export { format }) => export(&format)?,
+        Some(Commands::Export { format, category }) => export(&format, category)?,
+        Some(Commands::Budget { category, limit }) => budget(category, limit)?,
+        Some(Commands::Rate { currency, rate }) => set_rate(currency, rate)?,
+        Some(Commands::Rules { action }) => rules(action)?,
+        Some(Commands::Recurring) => recurring()?,
     }
     Ok(())
 }
 
-fn add(amount: Option<Decimal>, category: Option<String>, desc: Option<String>) -> Result<()> {
+fn add(
+    amount: Option<Decimal>,
+    category: Option<String>,
+    desc: Option<String>,
+    currency: Option<String>,
+) -> Result<()> {
     let mut store = storage::load()?;
 
     let amount = match amount {
@@ -44,8 +55,11 @@ fn add(amount: Option<Decimal>, category: Option<String>, desc: Option<String>) 
         store.categories.push(category.clone());
     }
 
-    let tx = Transaction::new(chrono::Local::now().date_naive(), amount, desc, category);
-    println!("Added {} ({}) [{}]", tx.amount, tx.payee, tx.category);
+    let mut tx = Transaction::new(chrono::Local::now().date_naive(), amount, desc, category);
+    if let Some(currency) = currency {
+        tx.currency = currency.to_uppercase();
+    }
+    println!("Added {} {} ({}) [{}]", tx.amount, tx.currency, tx.payee, tx.category);
     store.transactions.push(tx);
     storage::save(&store)
 }
@@ -106,36 +120,124 @@ fn import(path: &str) -> Result<()> {
     storage::save(&store)
 }
 
-fn export(format: &str) -> Result<()> {
+fn export(format: &str, category: Option<String>) -> Result<()> {
     let store = storage::load()?;
+    let transactions: Vec<&Transaction> = store
+        .transactions
+        .iter()
+        .filter(|t| category.as_ref().is_none_or(|c| t.category.eq_ignore_ascii_case(c)))
+        .collect();
+
     match format {
-        "csv" => export_csv(&store),
-        "json" => export_json(&store),
+        "csv" => export_csv(&transactions),
+        "json" => export_json(&transactions),
         other => bail!("unsupported export format: {other} (use csv or json)"),
     }
 }
 
-fn export_csv(store: &AppStore) -> Result<()> {
+fn export_csv(transactions: &[&Transaction]) -> Result<()> {
     let path = "clifi_export.csv";
+    write_transactions_csv(transactions, path)?;
+    println!("Exported {} transactions to {path}", transactions.len());
+    Ok(())
+}
+
+/// Shared by the headless `export` command and the TUI's `e` (export
+/// filtered view) key.
+pub(crate) fn write_transactions_csv(transactions: &[&Transaction], path: &str) -> Result<()> {
     let mut writer = csv::Writer::from_path(path)?;
-    writer.write_record(["date", "amount", "payee", "category", "notes"])?;
-    for tx in &store.transactions {
+    writer.write_record(["date", "amount", "currency", "payee", "category", "notes"])?;
+    for tx in transactions {
         writer.write_record([
             tx.date.to_string(),
             tx.amount.to_string(),
+            tx.currency.clone(),
             tx.payee.clone(),
             tx.category.clone(),
             tx.notes.clone().unwrap_or_default(),
         ])?;
     }
     writer.flush()?;
-    println!("Exported {} transactions to {path}", store.transactions.len());
     Ok(())
 }
 
-fn export_json(store: &AppStore) -> Result<()> {
+fn export_json(transactions: &[&Transaction]) -> Result<()> {
     let path = "clifi_export.json";
-    std::fs::write(path, serde_json::to_string_pretty(&store.transactions)?)?;
-    println!("Exported {} transactions to {path}", store.transactions.len());
+    std::fs::write(path, serde_json::to_string_pretty(transactions)?)?;
+    println!("Exported {} transactions to {path}", transactions.len());
+    Ok(())
+}
+
+fn budget(category: String, limit: Option<Decimal>) -> Result<()> {
+    let mut store = storage::load()?;
+    match limit {
+        Some(limit) => {
+            store.budgets.insert(category.clone(), limit);
+            println!("Set monthly budget for {category}: {limit}");
+        }
+        None => {
+            if store.budgets.remove(&category).is_some() {
+                println!("Cleared budget for {category}");
+            } else {
+                println!("No budget was set for {category}");
+            }
+        }
+    }
+    storage::save(&store)
+}
+
+fn set_rate(currency: String, rate: Decimal) -> Result<()> {
+    let mut store = storage::load()?;
+    let currency = currency.to_uppercase();
+    store.exchange_rates.insert(currency.clone(), rate);
+    println!("1 {currency} = {rate} {BASE_CURRENCY}");
+    storage::save(&store)
+}
+
+fn rules(action: RulesAction) -> Result<()> {
+    let mut store = storage::load()?;
+    match action {
+        RulesAction::List => {
+            if store.rules.is_empty() {
+                println!("No rules configured");
+            }
+            for r in &store.rules {
+                let kind = if r.is_exact_match { "exact" } else { "contains" };
+                println!("{} -> {} ({kind})", r.keyword, r.target_category);
+            }
+            return Ok(());
+        }
+        RulesAction::Add { keyword, category, exact } => {
+            println!("Added rule: {keyword} -> {category}");
+            store.rules.push(CategoryRule {
+                keyword,
+                target_category: category,
+                is_exact_match: exact,
+            });
+        }
+        RulesAction::Remove { keyword } => {
+            let before = store.rules.len();
+            store.rules.retain(|r| !r.keyword.eq_ignore_ascii_case(&keyword));
+            if store.rules.len() == before {
+                println!("No rule found for keyword \"{keyword}\"");
+            } else {
+                println!("Removed rule for \"{keyword}\"");
+            }
+        }
+    }
+    storage::save(&store)
+}
+
+fn recurring() -> Result<()> {
+    let store = storage::load()?;
+    let charges = engine::recurring::detect_recurring(&store.transactions);
+    if charges.is_empty() {
+        println!("No recurring charges detected");
+        return Ok(());
+    }
+    println!("Possible recurring charges (seen in 2+ months):");
+    for c in charges {
+        println!("  {} - {} ({} months)", c.payee, c.amount, c.months_seen);
+    }
     Ok(())
 }
