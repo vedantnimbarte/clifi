@@ -3,6 +3,12 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+pub const BASE_CURRENCY: &str = "USD";
+
+fn default_currency() -> String {
+    BASE_CURRENCY.to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Transaction {
     pub id: Uuid,
@@ -11,6 +17,8 @@ pub struct Transaction {
     pub payee: String,
     pub category: String,
     pub notes: Option<String>,
+    #[serde(default = "default_currency")]
+    pub currency: String,
 }
 
 impl Transaction {
@@ -27,6 +35,7 @@ impl Transaction {
             payee: payee.into(),
             category: category.into(),
             notes: None,
+            currency: default_currency(),
         }
     }
 }
