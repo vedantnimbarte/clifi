@@ -38,7 +38,10 @@ pub fn draw(frame: &mut Frame, state: &mut AppState) {
     let footer = if state.is_searching {
         format!("search: {}_", state.search_query)
     } else {
-        "j/k or ↑/↓ move · h/l switch tabs · / search · q quit".to_string()
+        format!(
+            "j/k move · h/l tabs · / search · t date filter [{}] · q quit",
+            state.date_filter.label()
+        )
     };
     frame.render_widget(Paragraph::new(footer), chunks[2]);
 }
