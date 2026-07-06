@@ -49,20 +49,22 @@ the terminal, with your data stored locally and never synced to the cloud.
 
 ## Installation
 
-Requires the [Rust toolchain](https://rustup.rs/) (edition 2024, so a
-reasonably recent `rustc`/`cargo`).
+One line — downloads a prebuilt binary (Linux x86_64, macOS Intel & Apple
+Silicon) into `~/.local/bin`:
 
 ```bash
-git clone <this-repo-url>
-cd clifi
-cargo build --release
+curl -fsSL https://raw.githubusercontent.com/vedantnimbarte/clifi/main/install.sh | sh
 ```
 
-The compiled binary is at `target/release/clifi`. Optionally install it onto
-your `PATH`:
+No Rust toolchain needed. Set `CLIFI_INSTALL_DIR` to install elsewhere, or
+`CLIFI_VERSION=v0.1.0` to pin a version.
+
+### From source
+
+Requires the [Rust toolchain](https://rustup.rs/) (edition 2024):
 
 ```bash
-cargo install --path .
+cargo install --git https://github.com/vedantnimbarte/clifi
 ```
 
 ## Usage
