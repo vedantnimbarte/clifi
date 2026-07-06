@@ -1,5 +1,5 @@
 use crate::models::{CategoryRule, Transaction};
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use std::path::Path;
@@ -9,7 +9,9 @@ pub const UNCATEGORIZED: &str = "Uncategorized";
 
 const DATE_HEADERS: &[&str] = &["date", "transaction date", "posted date"];
 const PAYEE_HEADERS: &[&str] = &["payee", "description", "merchant", "name"];
-const AMOUNT_HEADERS: &[&str] = &["amount", "debit", "transaction amount"];
+const AMOUNT_HEADERS: &[&str] = &["amount", "transaction amount"];
+const DEBIT_HEADERS: &[&str] = &["debit", "withdrawal", "withdrawals"];
+const CREDIT_HEADERS: &[&str] = &["credit", "deposit", "deposits"];
 const DATE_FORMATS: &[&str] = &["%Y-%m-%d", "%m/%d/%Y", "%m/%d/%y"];
 
 fn find_column(headers: &csv::StringRecord, candidates: &[&str]) -> Option<usize> {
@@ -25,32 +27,68 @@ fn parse_date(s: &str) -> Result<NaiveDate> {
         .with_context(|| format!("unrecognized date format: '{s}'"))
 }
 
+/// Parses a currency cell, stripping `$`/`,`; blank cells (common in
+/// debit/credit columns for the row's non-applicable side) parse as zero.
+fn parse_amount_cell(s: &str) -> Result<Decimal> {
+    let cleaned = s.trim().replace(['$', ','], "");
+    if cleaned.is_empty() {
+        return Ok(Decimal::ZERO);
+    }
+    Decimal::from_str(&cleaned).with_context(|| format!("invalid amount '{s}'"))
+}
+
+enum AmountColumns {
+    Single(usize),
+    DebitCredit(Option<usize>, Option<usize>),
+}
+
+fn find_amount_columns(headers: &csv::StringRecord) -> Result<AmountColumns> {
+    if let Some(idx) = find_column(headers, AMOUNT_HEADERS) {
+        return Ok(AmountColumns::Single(idx));
+    }
+    let debit_idx = find_column(headers, DEBIT_HEADERS);
+    let credit_idx = find_column(headers, CREDIT_HEADERS);
+    if debit_idx.is_none() && credit_idx.is_none() {
+        bail!("no recognizable amount, debit, or credit column");
+    }
+    Ok(AmountColumns::DebitCredit(debit_idx, credit_idx))
+}
+
+fn read_amount(record: &csv::StringRecord, columns: &AmountColumns) -> Result<Decimal> {
+    match columns {
+        AmountColumns::Single(idx) => parse_amount_cell(record.get(*idx).unwrap_or_default()),
+        AmountColumns::DebitCredit(debit_idx, credit_idx) => {
+            let debit = debit_idx
+                .map(|i| parse_amount_cell(record.get(i).unwrap_or_default()))
+                .transpose()?
+                .unwrap_or(Decimal::ZERO);
+            let credit = credit_idx
+                .map(|i| parse_amount_cell(record.get(i).unwrap_or_default()))
+                .transpose()?
+                .unwrap_or(Decimal::ZERO);
+            Ok(credit - debit)
+        }
+    }
+}
+
 /// Reads a bank CSV export, mapping varying header names (spec section 6.1)
-/// onto Date/Payee/Amount. Every row starts tagged UNCATEGORIZED; callers
-/// apply rules and prompt for the rest.
-// ponytail: single Amount column only — banks with separate debit/credit
-// columns aren't merged; add that mapping if a real export needs it.
+/// onto Date/Payee/Amount. Falls back to separate Debit/Credit columns
+/// (amount = credit - debit) when there's no single Amount column. Every row
+/// starts tagged UNCATEGORIZED; callers apply rules and prompt for the rest.
 pub fn parse_csv(path: &Path) -> Result<Vec<Transaction>> {
     let mut reader = csv::Reader::from_path(path)
         .with_context(|| format!("failed to open {}", path.display()))?;
     let headers = reader.headers()?.clone();
     let date_idx = find_column(&headers, DATE_HEADERS).context("no recognizable date column")?;
     let payee_idx = find_column(&headers, PAYEE_HEADERS).context("no recognizable payee column")?;
-    let amount_idx =
-        find_column(&headers, AMOUNT_HEADERS).context("no recognizable amount column")?;
+    let amount_columns = find_amount_columns(&headers)?;
 
     let mut transactions = Vec::new();
     for record in reader.records() {
         let record = record?;
         let date = parse_date(record.get(date_idx).unwrap_or_default())?;
         let payee = record.get(payee_idx).unwrap_or_default().trim().to_string();
-        let amount_str = record
-            .get(amount_idx)
-            .unwrap_or_default()
-            .trim()
-            .replace(['$', ','], "");
-        let amount = Decimal::from_str(&amount_str)
-            .with_context(|| format!("invalid amount '{amount_str}'"))?;
+        let amount = read_amount(&record, &amount_columns)?;
         transactions.push(Transaction::new(date, amount, payee, UNCATEGORIZED));
     }
     Ok(transactions)
@@ -88,6 +126,23 @@ mod tests {
         assert_eq!(transactions[0].payee, "UBER TRIP");
         assert_eq!(transactions[0].amount, Decimal::from_str("-12.50").unwrap());
         assert_eq!(transactions[0].category, UNCATEGORIZED);
+    }
+
+    #[test]
+    fn maps_separate_debit_and_credit_columns() {
+        let path = std::env::temp_dir().join(format!("clifi_csv_test_dc_{}.csv", std::process::id()));
+        std::fs::write(
+            &path,
+            "Date,Description,Debit,Credit\n2024-01-15,COFFEE SHOP,4.50,\n2024-01-16,PAYCHECK,,1200.00\n",
+        )
+        .unwrap();
+
+        let transactions = parse_csv(&path).unwrap();
+        std::fs::remove_file(&path).ok();
+
+        assert_eq!(transactions.len(), 2);
+        assert_eq!(transactions[0].amount, Decimal::from_str("-4.50").unwrap());
+        assert_eq!(transactions[1].amount, Decimal::from_str("1200.00").unwrap());
     }
 
     #[test]
