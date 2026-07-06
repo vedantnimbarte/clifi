@@ -8,23 +8,42 @@ the terminal, with your data stored locally and never synced to the cloud.
 ## Features
 
 - **Headless quick entry** — `clifi add -a 15.50 -c Food -d "Lunch"` logs an
-  expense in one line, no UI required.
+  expense in one line, no UI required. Add `--currency EUR` (etc.) for
+  non-USD expenses.
 - **Interactive wizard** — run `clifi add` with no flags and it prompts for
   amount, description, and category (with a dropdown of existing categories).
 - **CSV import with auto-categorization** — `clifi import statement.csv` maps
   varying bank column headers (`Date`/`Transaction Date`, `Payee`/`Merchant`,
-  etc.) onto a canonical schema, applies your saved keyword → category rules,
-  and interactively prompts you to categorize anything it doesn't recognize —
-  optionally saving a new rule for next time.
+  etc.) onto a canonical schema — including statements with separate
+  Debit/Credit columns instead of one signed Amount column. Rows matching a
+  saved rule are categorized automatically; anything else triggers an
+  interactive prompt to pick (or create) a category, with the option to save
+  it as a rule for future imports.
+- **Rules management** — `clifi rules list|add|remove` manages
+  auto-categorization rules directly, not just implicitly during import.
+- **Budgets** — `clifi budget <category> <limit>` sets a monthly spending cap
+  per category; the dashboard warns in red when you go over.
+- **Multi-currency** — `clifi rate <currency> <rate>` records an exchange
+  rate to USD so transactions in different currencies aggregate correctly on
+  the dashboard.
+- **Recurring-charge detection** — `clifi recurring` (and a preview in the
+  TUI Settings tab) flags payee+amount pairs seen across 2+ months as
+  possible forgotten subscriptions.
 - **TUI dashboard** (`clifi ui`) — a ratatui/crossterm interface with three
   tabs:
-  - **Dashboard** — this month's total spend and a bar chart of top categories.
-  - **Ledger** — a scrollable transaction table with live substring search
-    and a cyclable date-range filter (All time / Last 30 days / Current
-    month / This year).
-  - **Settings** — a summary of configured categories and rules.
-- **Export** — `clifi export --format csv|json` dumps the full transaction
-  history for taxes, backups, or spreadsheets.
+  - **Dashboard** — this month's total spend, remaining budget (red if over),
+    a 14-day daily-spend sparkline, and a bar chart of top categories
+    (over-budget categories highlighted in red).
+  - **Ledger** — a scrollable transaction table with fuzzy search and a
+    cyclable date-range filter (All time / Last 30 days / Current month /
+    Tax year — `[`/`]` step to earlier/later years). Press `e` to export the
+    current filtered view to CSV.
+  - **Settings** — categories, rules, budgets, exchange rates, and a
+    recurring-charge preview.
+- **Export** — `clifi export --format csv|json [--category X]` dumps the
+  full transaction history, or just one category, for taxes, backups, or
+  spreadsheets. The TUI's `e` key exports whatever's currently filtered in
+  the Ledger.
 - **Local-first storage** — everything lives in a single JSON file on disk.
   No accounts, no network calls, no telemetry.
 
@@ -65,8 +84,10 @@ clifi
 | --------------- | ------------------------------------ |
 | `h` / `l` or ← / → | Switch tabs                       |
 | `j` / `k` or ↓ / ↑ | Move selection in the ledger      |
-| `/`             | Start a search filter (Enter/Esc to stop) |
+| `/`             | Start a fuzzy search filter (Enter/Esc to stop) |
 | `t`             | Cycle the ledger's date-range filter |
+| `[` / `]`       | Step to the previous/next tax year (while filter is on a year) |
+| `e`             | Export the ledger's current filtered view to CSV |
 | `q`             | Quit                                 |
 
 ### Add an expense
@@ -74,6 +95,9 @@ clifi
 ```bash
 # Headless — all flags provided:
 clifi add -a 15.50 -c Food -d "Lunch at Chipotle"
+
+# With a non-USD currency:
+clifi add -a 20.00 -c Travel -d "Paris dinner" --currency EUR
 
 # Interactive — omit any/all flags and it prompts for the rest:
 clifi add
@@ -85,17 +109,41 @@ clifi add
 clifi import ~/Downloads/statement.csv
 ```
 
-The CSV must have recognizable date/payee/amount columns (common header
-variants are matched automatically). Rows matching a saved rule are
-categorized automatically; anything else triggers an interactive prompt to
-pick (or create) a category, with the option to save it as a rule for future
-imports.
+The CSV must have recognizable date/payee columns and either a single Amount
+column or separate Debit/Credit columns (common header variants for all of
+these are matched automatically). Rows matching a saved rule are categorized
+automatically; anything else triggers an interactive prompt to pick (or
+create) a category, with the option to save it as a rule for future imports.
+
+### Manage rules, budgets, and exchange rates
+
+```bash
+clifi rules list
+clifi rules add UBER Transportation
+clifi rules add "STARBUCKS #221" Dining --exact   # exact match instead of substring
+clifi rules remove UBER
+
+clifi budget Food 400        # monthly cap for a category
+clifi budget Food            # (no limit) clears the budget
+
+clifi rate EUR 1.08          # 1 EUR = 1.08 USD, used to convert dashboard totals
+```
+
+### Find recurring charges
+
+```bash
+clifi recurring
+```
+
+Flags payee+amount pairs seen in 2+ distinct months — a lightweight way to
+spot forgotten subscriptions.
 
 ### Export your data
 
 ```bash
-clifi export --format csv    # -> clifi_export.csv
-clifi export --format json   # -> clifi_export.json
+clifi export --format csv                     # -> clifi_export.csv, everything
+clifi export --format json                    # -> clifi_export.json, everything
+clifi export --format csv --category Food     # only the Food category
 ```
 
 ## Data storage
@@ -126,7 +174,7 @@ src/
 ├── ui/            # ratatui rendering (dashboard, ledger, theme)
 ├── models/        # Transaction, CategoryRule, AppStore
 ├── storage/       # JSON persistence
-└── engine/        # CSV ingestion and rule matching
+└── engine/        # CSV ingestion, rule matching, recurring-charge detection
 ```
 
 See `spec.md` and `PRD.md` in this repo for the full technical spec and
@@ -134,13 +182,11 @@ product requirements this project was built against.
 
 ## Known limitations
 
-- Search is case-insensitive substring matching, not true fuzzy search.
-- CSV import expects a single signed amount column (no separate debit/credit
-  column merging).
-- The date filter cycles preset ranges (last 30 days / current month / this
-  year); there's no arbitrary custom range or historical tax-year picker yet.
-- No budget thresholds, recurring-expense detection, or multi-currency
-  support — these are explicitly out of scope for now.
+- Recurring-charge detection is a simple heuristic (same payee+amount in 2+
+  distinct months, not required to be consecutive) — it can flag a
+  twice-a-year charge as "recurring."
+- Exchange rates are entered manually (`clifi rate`); there's no live rate
+  lookup.
 
 ## License
 
