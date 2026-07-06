@@ -17,7 +17,7 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
         // No subcommand defaults to launching the dashboard (PRD flow 5.1).
-        Some(Commands::Ui) | None => println!("[placeholder] launch TUI dashboard"),
+        Some(Commands::Ui) | None => app::run(storage::load()?)?,
         Some(Commands::Add { amount, category, desc }) => add(amount, category, desc)?,
         Some(Commands::Import { path }) => import(&path)?,
         Some(Commands::Export { format }) => export(&format)?,
