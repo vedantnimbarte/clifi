@@ -90,6 +90,7 @@ clifi
 | `t`             | Cycle the ledger's date-range filter |
 | `[` / `]`       | Step to the previous/next tax year (while filter is on a year) |
 | `e`             | Export the ledger's current filtered view to CSV |
+| `d`             | Delete the selected transaction (press `y` to confirm) |
 | `q`             | Quit                                 |
 
 ### Add an expense
@@ -101,8 +102,22 @@ clifi add -a 15.50 -c Food -d "Lunch at Chipotle"
 # With a non-USD currency:
 clifi add -a 20.00 -c Travel -d "Paris dinner" --currency EUR
 
+# Backdated (defaults to today):
+clifi add -a 9.00 -c Food -d "Coffee" --date 2026-07-05
+
 # Interactive — omit any/all flags and it prompts for the rest:
 clifi add
+```
+
+`add` records expenses, which are stored as negative amounts (money out);
+income (positive amounts) only enters via CSV imports of deposit/credit rows.
+Spending totals, budgets, the sparkline, and recurring detection count only
+money-out, so income is never tallied as spend.
+
+List everything from the shell without the TUI:
+
+```bash
+clifi list
 ```
 
 ### Import a bank CSV
@@ -189,6 +204,9 @@ product requirements this project was built against.
   twice-a-year charge as "recurring."
 - Exchange rates are entered manually (`clifi rate`); there's no live rate
   lookup.
+- Adding and importing happen from the shell, not inside the TUI (the TUI can
+  view, filter, export, and delete). This keeps the interactive `add`/`import`
+  prompts out of the render loop.
 
 ## License
 
