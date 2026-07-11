@@ -31,4 +31,57 @@ impl AppStore {
         }
         amount * self.exchange_rates.get(currency).copied().unwrap_or(Decimal::ONE)
     }
+
+    /// Amount a transaction contributes to spending, in BASE_CURRENCY. Income
+    /// (positive amounts) contributes zero — only money-out counts as spend.
+    pub fn spend_base(&self, tx: &Transaction) -> Decimal {
+        if tx.is_expense() {
+            self.to_base_currency(tx.amount, &tx.currency).abs()
+        } else {
+            Decimal::ZERO
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::NaiveDate;
+    use std::str::FromStr;
+
+    fn tx(amount: &str, currency: &str) -> Transaction {
+        let mut t = Transaction::new(
+            NaiveDate::from_ymd_opt(2026, 7, 1).unwrap(),
+            Decimal::from_str(amount).unwrap(),
+            "X",
+            "Cat",
+        );
+        t.currency = currency.into();
+        t
+    }
+
+    #[test]
+    fn converts_foreign_currency_to_base() {
+        let mut store = AppStore::default();
+        store.exchange_rates.insert("EUR".into(), Decimal::from_str("1.1").unwrap());
+        assert_eq!(
+            store.to_base_currency(Decimal::from_str("10").unwrap(), "EUR"),
+            Decimal::from_str("11.0").unwrap()
+        );
+        // Unknown/base currency passes through unchanged.
+        assert_eq!(
+            store.to_base_currency(Decimal::from_str("10").unwrap(), "USD"),
+            Decimal::from_str("10").unwrap()
+        );
+    }
+
+    #[test]
+    fn income_does_not_count_as_spend() {
+        let mut store = AppStore::default();
+        store.exchange_rates.insert("EUR".into(), Decimal::from_str("1.1").unwrap());
+        // Expense (negative) converts to positive spend in base currency.
+        assert_eq!(store.spend_base(&tx("-10", "EUR")), Decimal::from_str("11.0").unwrap());
+        // Income (positive) contributes zero spend.
+        assert_eq!(store.spend_base(&tx("500", "USD")), Decimal::ZERO);
+    }
 }

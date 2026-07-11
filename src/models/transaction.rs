@@ -38,4 +38,11 @@ impl Transaction {
             currency: default_currency(),
         }
     }
+
+    /// Money-out convention: negative amount = money spent, positive = income.
+    /// CSV import already signs this way (credit − debit); `add` negates to
+    /// match. Used so income isn't tallied as spending.
+    pub fn is_expense(&self) -> bool {
+        self.amount < Decimal::ZERO
+    }
 }

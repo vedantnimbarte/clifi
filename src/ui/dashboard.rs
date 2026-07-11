@@ -1,5 +1,5 @@
 use crate::app::AppState;
-use crate::models::BASE_CURRENCY;
+use crate::models::{Transaction, BASE_CURRENCY};
 use crate::ui::theme;
 use chrono::{Datelike, Duration, NaiveDate};
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -32,18 +32,29 @@ fn draw_summary(frame: &mut Frame, state: &AppState, area: Rect) {
     let today = chrono::Local::now().date_naive();
     let store = &state.store;
 
+    let this_month = |t: &&Transaction| t.date.year() == today.year() && t.date.month() == today.month();
+
     let this_month_spend: Decimal = store
         .transactions
         .iter()
-        .filter(|t| t.date.year() == today.year() && t.date.month() == today.month())
-        .map(|t| store.to_base_currency(t.amount, &t.currency).abs())
+        .filter(this_month)
+        .map(|t| store.spend_base(t))
         .sum();
 
     let mut lines = vec![Line::from(format!("This month: {this_month_spend} {BASE_CURRENCY}"))];
 
     let total_budget: Decimal = store.budgets.values().copied().sum();
     if total_budget > Decimal::ZERO {
-        let remaining = total_budget - this_month_spend;
+        // Only spend in budgeted categories counts against the budget, so
+        // unbudgeted spending doesn't distort "remaining".
+        let budgeted_spend: Decimal = store
+            .transactions
+            .iter()
+            .filter(this_month)
+            .filter(|t| store.budgets.contains_key(&t.category))
+            .map(|t| store.spend_base(t))
+            .sum();
+        let remaining = total_budget - budgeted_spend;
         let (label, style) = if remaining < Decimal::ZERO {
             (
                 format!("Over budget by {} {BASE_CURRENCY}", remaining.abs()),
@@ -70,7 +81,7 @@ fn draw_trend(frame: &mut Frame, state: &AppState, area: Rect) {
     for tx in &store.transactions {
         let age = (today - tx.date).num_days();
         if (0..TREND_DAYS).contains(&age) {
-            *daily.entry(tx.date).or_default() += store.to_base_currency(tx.amount, &tx.currency).abs();
+            *daily.entry(tx.date).or_default() += store.spend_base(tx);
         }
     }
 
@@ -105,11 +116,13 @@ fn draw_top_categories(frame: &mut Frame, state: &AppState, area: Rect) {
     let store = &state.store;
     let mut by_category: HashMap<&str, Decimal> = HashMap::new();
     for tx in &store.transactions {
-        *by_category.entry(tx.category.as_str()).or_default() +=
-            store.to_base_currency(tx.amount, &tx.currency);
+        let spend = store.spend_base(tx);
+        if spend > Decimal::ZERO {
+            *by_category.entry(tx.category.as_str()).or_default() += spend;
+        }
     }
     let mut totals: Vec<(&str, Decimal)> = by_category.into_iter().collect();
-    totals.sort_by_key(|(_, total)| std::cmp::Reverse(total.abs()));
+    totals.sort_by_key(|(_, total)| std::cmp::Reverse(*total));
     totals.truncate(8);
 
     let bars: Vec<Bar> = totals
@@ -118,7 +131,7 @@ fn draw_top_categories(frame: &mut Frame, state: &AppState, area: Rect) {
             let over_budget = store
                 .budgets
                 .get(*category)
-                .is_some_and(|limit| total.abs() > *limit);
+                .is_some_and(|limit| *total > *limit);
             let style = if over_budget {
                 Style::default().fg(theme::NEGATIVE)
             } else {
@@ -126,7 +139,7 @@ fn draw_top_categories(frame: &mut Frame, state: &AppState, area: Rect) {
             };
             Bar::default()
                 .label((*category).into())
-                .value(total.abs().round().to_u64().unwrap_or(0))
+                .value(total.round().to_u64().unwrap_or(0))
                 .style(style)
         })
         .collect();
