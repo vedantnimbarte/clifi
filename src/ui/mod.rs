@@ -41,7 +41,7 @@ pub fn draw(frame: &mut Frame, state: &mut AppState) {
         format!("search: {}_", state.search_query)
     } else {
         format!(
-            "j/k move · h/l tabs · / search · t date filter [{}] · [/] year · e export · q quit",
+            "j/k move · h/l tabs · / search · t date filter [{}] · [/] year · e export · d delete · q quit",
             state.date_filter.label()
         )
     };
