@@ -18,9 +18,10 @@ fn main() -> Result<()> {
     match cli.command {
         // No subcommand defaults to launching the dashboard (PRD flow 5.1).
         Some(Commands::Ui) | None => app::run(storage::load()?)?,
-        Some(Commands::Add { amount, category, desc, currency }) => {
-            add(amount, category, desc, currency)?
+        Some(Commands::Add { amount, category, desc, currency, date }) => {
+            add(amount, category, desc, currency, date)?
         }
+        Some(Commands::List) => list()?,
         Some(Commands::Import { path }) => import(&path)?,
         Some(Commands::Export { format, category }) => export(&format, category)?,
         Some(Commands::Budget { category, limit }) => budget(category, limit)?,
@@ -36,6 +37,7 @@ fn add(
     category: Option<String>,
     desc: Option<String>,
     currency: Option<String>,
+    date: Option<chrono::NaiveDate>,
 ) -> Result<()> {
     let mut store = storage::load()?;
 
@@ -55,13 +57,28 @@ fn add(
         store.categories.push(category.clone());
     }
 
-    let mut tx = Transaction::new(chrono::Local::now().date_naive(), amount, desc, category);
+    let date = date.unwrap_or_else(|| chrono::Local::now().date_naive());
+    // `add` records expenses; store as negative so income (positive, from CSV
+    // deposits) stays distinct and spend totals stay correct.
+    let mut tx = Transaction::new(date, -amount.abs(), desc, category);
     if let Some(currency) = currency {
         tx.currency = currency.to_uppercase();
     }
-    println!("Added {} {} ({}) [{}]", tx.amount, tx.currency, tx.payee, tx.category);
+    println!("Added {} {} ({}) [{}] on {}", amount.abs(), tx.currency, tx.payee, tx.category, tx.date);
     store.transactions.push(tx);
     storage::save(&store)
+}
+
+fn list() -> Result<()> {
+    let store = storage::load()?;
+    if store.transactions.is_empty() {
+        println!("No transactions");
+        return Ok(());
+    }
+    for t in &store.transactions {
+        println!("{}  {:>12} {}  {}  [{}]", t.date, t.amount, t.currency, t.payee, t.category);
+    }
+    Ok(())
 }
 
 /// Prompts the user to pick an existing category or type a new one

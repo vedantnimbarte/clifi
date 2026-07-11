@@ -12,6 +12,7 @@ use ratatui::widgets::TableState;
 use ratatui::Terminal;
 use std::io::stdout;
 use std::time::Duration;
+use uuid::Uuid;
 
 pub enum ActiveTab {
     Dashboard,
@@ -72,6 +73,8 @@ pub struct AppState {
     pub store: AppStore,
     pub table_state: TableState,
     pub status_message: Option<String>,
+    /// Set while awaiting `y` to confirm deleting this transaction.
+    pending_delete: Option<Uuid>,
     should_quit: bool,
 }
 
@@ -85,6 +88,7 @@ impl AppState {
             store,
             table_state: TableState::default(),
             status_message: None,
+            pending_delete: None,
             should_quit: false,
         }
     }
@@ -148,7 +152,40 @@ impl AppState {
         });
     }
 
+    /// Stages the selected ledger row for deletion, awaiting `y` to confirm
+    /// (guards against accidental data loss).
+    fn request_delete(&mut self) {
+        let selected = self
+            .table_state
+            .selected()
+            .and_then(|i| self.filtered_transactions().get(i).map(|t| (t.id, t.payee.clone())));
+        if let Some((id, payee)) = selected {
+            self.pending_delete = Some(id);
+            self.status_message = Some(format!("Delete \"{payee}\"? Press y to confirm"));
+        }
+    }
+
+    /// Removes the staged transaction and persists the store to disk.
+    fn confirm_delete(&mut self, id: Uuid) {
+        self.pending_delete = None;
+        self.store.transactions.retain(|t| t.id != id);
+        self.table_state.select(Some(0));
+        self.status_message = Some(match crate::storage::save(&self.store) {
+            Ok(()) => "Deleted transaction".to_string(),
+            Err(e) => format!("Delete failed to save: {e}"),
+        });
+    }
+
     fn handle_key(&mut self, key: KeyCode) {
+        if let Some(id) = self.pending_delete {
+            if let KeyCode::Char('y') = key {
+                self.confirm_delete(id);
+            } else {
+                self.pending_delete = None;
+                self.status_message = Some("Delete cancelled".to_string());
+            }
+            return;
+        }
         self.status_message = None;
         if self.is_searching {
             match key {
@@ -184,6 +221,9 @@ impl AppState {
                 self.table_state.select(Some(0));
             }
             KeyCode::Char('e') => self.export_filtered(),
+            KeyCode::Char('d') if matches!(self.active_tab, ActiveTab::Ledger) => {
+                self.request_delete()
+            }
             _ => {}
         }
     }

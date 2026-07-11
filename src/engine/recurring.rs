@@ -19,6 +19,10 @@ pub fn detect_recurring(transactions: &[Transaction]) -> Vec<RecurringCharge> {
     let mut months_by_charge: HashMap<(String, Decimal), HashSet<(i32, u32)>> = HashMap::new();
 
     for tx in transactions {
+        // Only outgoing charges can be subscriptions; skip income deposits.
+        if !tx.is_expense() {
+            continue;
+        }
         let key = (tx.payee.trim().to_uppercase(), tx.amount);
         months_by_charge
             .entry(key)

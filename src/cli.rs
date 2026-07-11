@@ -1,3 +1,4 @@
+use chrono::NaiveDate;
 use clap::{Parser, Subcommand};
 use rust_decimal::Decimal;
 
@@ -23,7 +24,12 @@ pub enum Commands {
         /// Currency code (defaults to USD)
         #[arg(long)]
         currency: Option<String>,
+        /// Date as YYYY-MM-DD (defaults to today)
+        #[arg(long)]
+        date: Option<NaiveDate>,
     },
+    /// List all transactions
+    List,
     /// Ingest a bank statement CSV
     Import {
         /// Path to the CSV file
