@@ -132,6 +132,12 @@ these are matched automatically). Rows matching a saved rule are categorized
 automatically; anything else triggers an interactive prompt to pick (or
 create) a category, with the option to save it as a rule for future imports.
 
+To skip the prompts and file every row under one category:
+
+```bash
+clifi import ~/Downloads/statement.csv --category Bank
+```
+
 ### Manage rules, budgets, and exchange rates
 
 ```bash

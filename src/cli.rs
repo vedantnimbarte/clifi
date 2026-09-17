@@ -34,6 +34,9 @@ pub enum Commands {
     Import {
         /// Path to the CSV file
         path: String,
+        /// Put every transaction in this category, skipping rules and prompts
+        #[arg(short, long)]
+        category: Option<String>,
     },
     /// Export the database to a standard format
     Export {

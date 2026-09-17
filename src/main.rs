@@ -22,7 +22,7 @@ fn main() -> Result<()> {
             add(amount, category, desc, currency, date)?
         }
         Some(Commands::List) => list()?,
-        Some(Commands::Import { path }) => import(&path)?,
+        Some(Commands::Import { path, category }) => import(&path, category)?,
         Some(Commands::Export { format, category }) => export(&format, category)?,
         Some(Commands::Budget { category, limit }) => budget(category, limit)?,
         Some(Commands::Rate { currency, rate }) => set_rate(currency, rate)?,
@@ -96,10 +96,21 @@ fn prompt_category(existing: &[String], payee: &str) -> Result<String> {
     }
 }
 
-fn import(path: &str) -> Result<()> {
+fn import(path: &str, category: Option<String>) -> Result<()> {
     let mut store = storage::load()?;
 
     let mut transactions = engine::csv_parser::parse_csv(Path::new(path))?;
+    if let Some(category) = category {
+        for tx in &mut transactions {
+            tx.category = category.clone();
+        }
+        if !store.categories.contains(&category) {
+            store.categories.push(category.clone());
+        }
+        println!("Imported {} transactions into \"{category}\"", transactions.len());
+        store.transactions.extend(transactions);
+        return storage::save(&store);
+    }
     engine::csv_parser::apply_rules(&mut transactions, &store.rules);
     let (categorized, uncategorized) = engine::csv_parser::partition_by_category(transactions);
     let categorized_count = categorized.len();
