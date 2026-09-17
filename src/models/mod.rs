@@ -2,7 +2,7 @@ pub mod rules;
 pub mod transaction;
 
 pub use rules::CategoryRule;
-pub use transaction::{Transaction, BASE_CURRENCY};
+pub use transaction::{format_money, Transaction, BASE_CURRENCY};
 
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -70,7 +70,7 @@ mod tests {
         );
         // Unknown/base currency passes through unchanged.
         assert_eq!(
-            store.to_base_currency(Decimal::from_str("10").unwrap(), "USD"),
+            store.to_base_currency(Decimal::from_str("10").unwrap(), "INR"),
             Decimal::from_str("10").unwrap()
         );
     }
@@ -82,6 +82,6 @@ mod tests {
         // Expense (negative) converts to positive spend in base currency.
         assert_eq!(store.spend_base(&tx("-10", "EUR")), Decimal::from_str("11.0").unwrap());
         // Income (positive) contributes zero spend.
-        assert_eq!(store.spend_base(&tx("500", "USD")), Decimal::ZERO);
+        assert_eq!(store.spend_base(&tx("500", "INR")), Decimal::ZERO);
     }
 }

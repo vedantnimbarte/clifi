@@ -8,7 +8,7 @@ mod ui;
 use anyhow::{bail, Result};
 use clap::Parser;
 use cli::{Cli, Commands, RulesAction};
-use models::{CategoryRule, Transaction, BASE_CURRENCY};
+use models::{format_money, CategoryRule, Transaction, BASE_CURRENCY};
 use rust_decimal::Decimal;
 use std::path::Path;
 use std::str::FromStr;
@@ -64,7 +64,12 @@ fn add(
     if let Some(currency) = currency {
         tx.currency = currency.to_uppercase();
     }
-    println!("Added {} {} ({}) [{}] on {}", amount.abs(), tx.currency, tx.payee, tx.category, tx.date);
+    let shown = if tx.currency == BASE_CURRENCY {
+        format_money(amount.abs())
+    } else {
+        format!("{} {}", amount.abs(), tx.currency)
+    };
+    println!("Added {shown} ({}) [{}] on {}", tx.payee, tx.category, tx.date);
     store.transactions.push(tx);
     storage::save(&store)
 }
@@ -76,7 +81,12 @@ fn list() -> Result<()> {
         return Ok(());
     }
     for t in &store.transactions {
-        println!("{}  {:>12} {}  {}  [{}]", t.date, t.amount, t.currency, t.payee, t.category);
+        let amount = if t.currency == BASE_CURRENCY {
+            format_money(t.amount)
+        } else {
+            format!("{} {}", t.amount, t.currency)
+        };
+        println!("{}  {amount:>16}  {}  [{}]", t.date, t.payee, t.category);
     }
     Ok(())
 }

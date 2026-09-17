@@ -9,7 +9,7 @@ the terminal, with your data stored locally and never synced to the cloud.
 
 - **Headless quick entry** — `clifi add -a 15.50 -c Food -d "Lunch"` logs an
   expense in one line, no UI required. Add `--currency EUR` (etc.) for
-  non-USD expenses.
+  non-INR expenses.
 - **Interactive wizard** — run `clifi add` with no flags and it prompts for
   amount, description, and category (with a dropdown of existing categories).
 - **CSV import with auto-categorization** — `clifi import statement.csv` maps
@@ -24,7 +24,7 @@ the terminal, with your data stored locally and never synced to the cloud.
 - **Budgets** — `clifi budget <category> <limit>` sets a monthly spending cap
   per category; the dashboard warns in red when you go over.
 - **Multi-currency** — `clifi rate <currency> <rate>` records an exchange
-  rate to USD so transactions in different currencies aggregate correctly on
+  rate to INR so transactions in different currencies aggregate correctly on
   the dashboard.
 - **Recurring-charge detection** — `clifi recurring` (and a preview in the
   TUI Settings tab) flags payee+amount pairs seen across 2+ months as
@@ -99,7 +99,7 @@ clifi
 # Headless — all flags provided:
 clifi add -a 15.50 -c Food -d "Lunch at Chipotle"
 
-# With a non-USD currency:
+# With a non-INR currency:
 clifi add -a 20.00 -c Travel -d "Paris dinner" --currency EUR
 
 # Backdated (defaults to today):
@@ -149,7 +149,7 @@ clifi rules remove UBER
 clifi budget Food 400        # monthly cap for a category
 clifi budget Food            # (no limit) clears the budget
 
-clifi rate EUR 1.08          # 1 EUR = 1.08 USD, used to convert dashboard totals
+clifi rate EUR 95.50         # 1 EUR = 95.50 INR, used to convert dashboard totals
 ```
 
 ### Find recurring charges

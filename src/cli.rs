@@ -21,7 +21,7 @@ pub enum Commands {
         category: Option<String>,
         #[arg(short, long)]
         desc: Option<String>,
-        /// Currency code (defaults to USD)
+        /// Currency code (defaults to INR)
         #[arg(long)]
         currency: Option<String>,
         /// Date as YYYY-MM-DD (defaults to today)
@@ -52,7 +52,7 @@ pub enum Commands {
         /// Monthly limit; omit to clear the budget for this category
         limit: Option<Decimal>,
     },
-    /// Set the exchange rate for a currency (units of USD per 1 unit of it)
+    /// Set the exchange rate for a currency (units of INR per 1 unit of it)
     Rate { currency: String, rate: Decimal },
     /// Manage auto-categorization rules
     Rules {

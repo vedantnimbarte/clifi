@@ -1,5 +1,5 @@
 use crate::app::AppState;
-use crate::models::BASE_CURRENCY;
+use crate::models::{format_money, BASE_CURRENCY};
 use ratatui::layout::{Constraint, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::widgets::{Block, Borders, Cell, Row, Table};
@@ -11,7 +11,7 @@ pub fn draw(frame: &mut Frame, state: &mut AppState, area: Rect) {
         .iter()
         .map(|t| {
             let amount = if t.currency == BASE_CURRENCY {
-                t.amount.to_string()
+                format_money(t.amount)
             } else {
                 format!("{} {}", t.amount, t.currency)
             };
@@ -28,7 +28,7 @@ pub fn draw(frame: &mut Frame, state: &mut AppState, area: Rect) {
         Constraint::Length(12),
         Constraint::Percentage(40),
         Constraint::Percentage(30),
-        Constraint::Length(12),
+        Constraint::Length(16),
     ];
 
     let table = Table::new(rows, widths)

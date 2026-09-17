@@ -64,7 +64,7 @@ fn draw_settings(frame: &mut Frame, state: &AppState, area: Rect) {
         lines.push(Line::from("  none set (clifi budget <category> <limit>)"));
     } else {
         for (category, limit) in &store.budgets {
-            lines.push(Line::from(format!("  {category}: {limit}")));
+            lines.push(Line::from(format!("  {category}: {}", crate::models::format_money(*limit))));
         }
     }
 
@@ -74,7 +74,7 @@ fn draw_settings(frame: &mut Frame, state: &AppState, area: Rect) {
         lines.push(Line::from("  none set (clifi rate <currency> <rate>)"));
     } else {
         for (currency, rate) in &store.exchange_rates {
-            lines.push(Line::from(format!("  1 {currency} = {rate} USD")));
+            lines.push(Line::from(format!("  1 {currency} = {rate} {}", crate::models::BASE_CURRENCY)));
         }
     }
 

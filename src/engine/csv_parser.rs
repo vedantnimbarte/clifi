@@ -28,10 +28,10 @@ fn date_cell(record: &csv::StringRecord, idx: usize) -> &str {
     record.get(idx).unwrap_or_default().trim()
 }
 
-/// Parses a currency cell, stripping `$`/`,`; blank cells (common in
+/// Parses a currency cell, stripping `$`/`₹`/`,`; blank cells (common in
 /// debit/credit columns for the row's non-applicable side) parse as zero.
 fn parse_amount_cell(s: &str) -> Result<Decimal> {
-    let cleaned = s.trim().replace(['$', ','], "");
+    let cleaned = s.trim().replace(['$', '₹', ','], "");
     if cleaned.is_empty() {
         return Ok(Decimal::ZERO);
     }

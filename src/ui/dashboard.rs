@@ -1,5 +1,5 @@
 use crate::app::AppState;
-use crate::models::{Transaction, BASE_CURRENCY};
+use crate::models::{format_money, Transaction};
 use crate::ui::theme;
 use chrono::{Datelike, Duration, NaiveDate};
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -15,7 +15,7 @@ const TREND_DAYS: i64 = 14;
 
 pub fn draw(frame: &mut Frame, state: &AppState, area: Rect) {
     let chunks = Layout::vertical([
-        Constraint::Length(4),
+        Constraint::Length(5),
         Constraint::Length(5),
         Constraint::Min(0),
     ])
@@ -26,7 +26,7 @@ pub fn draw(frame: &mut Frame, state: &AppState, area: Rect) {
     draw_top_categories(frame, state, chunks[2]);
 }
 
-/// This month's total spend plus remaining budget (PRD "Summary Metrics"
+/// This month's spend, all-time incoming/outgoing/net, plus remaining budget (PRD "Summary Metrics"
 /// and "Budget Thresholds"), converted to BASE_CURRENCY across currencies.
 fn draw_summary(frame: &mut Frame, state: &AppState, area: Rect) {
     let today = chrono::Local::now().date_naive();
@@ -41,7 +41,27 @@ fn draw_summary(frame: &mut Frame, state: &AppState, area: Rect) {
         .map(|t| store.spend_base(t))
         .sum();
 
-    let mut lines = vec![Line::from(format!("This month: {this_month_spend} {BASE_CURRENCY}"))];
+    let (incoming, outgoing) = store.transactions.iter().fold(
+        (Decimal::ZERO, Decimal::ZERO),
+        |(incoming, outgoing), t| {
+            let amount = store.to_base_currency(t.amount, &t.currency);
+            if amount > Decimal::ZERO {
+                (incoming + amount, outgoing)
+            } else {
+                (incoming, outgoing - amount)
+            }
+        },
+    );
+
+    let mut lines = vec![
+        Line::from(format!("This month: {}", format_money(this_month_spend))),
+        Line::from(format!(
+            "All time: incoming {} | outgoing {} | net {}",
+            format_money(incoming),
+            format_money(outgoing),
+            format_money(incoming - outgoing)
+        )),
+    ];
 
     let total_budget: Decimal = store.budgets.values().copied().sum();
     if total_budget > Decimal::ZERO {
@@ -57,11 +77,11 @@ fn draw_summary(frame: &mut Frame, state: &AppState, area: Rect) {
         let remaining = total_budget - budgeted_spend;
         let (label, style) = if remaining < Decimal::ZERO {
             (
-                format!("Over budget by {} {BASE_CURRENCY}", remaining.abs()),
+                format!("Over budget by {}", format_money(remaining.abs())),
                 Style::default().fg(theme::NEGATIVE),
             )
         } else {
-            (format!("Budget remaining: {remaining} {BASE_CURRENCY}"), Style::default())
+            (format!("Budget remaining: {}", format_money(remaining)), Style::default())
         };
         lines.push(Line::from(Span::styled(label, style)));
     }
